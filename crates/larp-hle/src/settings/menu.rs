@@ -909,13 +909,13 @@ fn control_row_view(s: &State, r: ControlRow) -> (&'static str, String, &'static
             "Aircraft bumper yaw",
             if mnk::aircraft_bumper_yaw_enabled() { "on" } else { "off" }.to_owned(),
             "now",
-            "Pilot controls: LB/RB yaw, hold X for the weapon wheel, A fire and confirm, B cancel. Requires Native PC actions.",
+            "GTA V-style aircraft controls for keyboard and Xbox. Xbox: LB/RB yaw, hold X for the weapon wheel, A fire and confirm, B cancel. Xbox remapping needs Native PC actions.",
         ),
         ControlRow::AircraftTenkeyless => (
             "Aircraft tenkeyless",
             if mnk::aircraft_tenkeyless_enabled() { "on" } else { "off" }.to_owned(),
             "now",
-            "While piloting, use keyboard look keys for pitch and roll (I/K and J/L by default).",
+            "With Aircraft bumper yaw on, use keyboard look keys for pitch and roll (I/K and J/L by default).",
         ),
         ControlRow::WheelWeaponSwitch => (
             "Wheel weapon switch",

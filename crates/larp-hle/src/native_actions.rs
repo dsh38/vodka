@@ -838,8 +838,8 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
         }
 
         if subscribed {
-            let cfg = if seat == Seat::AircraftPilot {
-                mnk::pilot_native_actions(cfg, vk_down)
+            let cfg = if seat.is_aircraft() {
+                mnk::pilot_native_actions(cfg, seat, vk_down)
             } else {
                 cfg
             };

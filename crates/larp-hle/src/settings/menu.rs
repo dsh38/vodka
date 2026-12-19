@@ -1,4 +1,4 @@
-//! F10 owns input until the closing press has been handed back to GameInput.
+//! F10 owns input while open. Gameplay resumes with the closing press filtered.
 //! Keyboard, pad and pointer all operate on the same selected catalog item.
 
 mod catalog;
@@ -54,8 +54,6 @@ const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
 /// A direction held repeats after this, then this often.
 const REPEAT_AFTER: Duration = Duration::from_millis(350);
 const REPEAT_EVERY: Duration = Duration::from_millis(90);
-/// Bound the wait for neutral input after closing (#1078, @oVolkra's #1118).
-const SWALLOW_MAX: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Default)]
 struct Rebind {
@@ -66,12 +64,6 @@ struct Rebind {
     ignored: Vec<u8>,
     /// Bind a standalone Alt on release, once we know it wasn't Alt+Enter.
     pending_alt: Option<u8>,
-}
-
-struct CloseHold {
-    /// Only closing buttons held continuously since close can outlast the deadline.
-    sources: u32,
-    deadline: Instant,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -99,7 +91,8 @@ pub(super) struct Menu {
     held: u32,
     back_ids: [u64; BACK_PADS],
     repeat: Option<(u32, Instant)>,
-    swallow: Option<CloseHold>,
+    // Continuously held keyboard or pad inputs used to close the menu.
+    closing: u32,
     status: Option<Status>,
     hover: Option<Target>,
     drag: Option<mouse::Drag>,
@@ -154,7 +147,7 @@ fn act(s: &mut State, action: Action, now: Instant) -> bool {
     match action {
         Action::Close(sources) => {
             change::flush(s);
-            input::close(s, sources, now);
+            input::close(s, sources);
         }
         Action::Tab(page) => {
             if s.menu.page == page {

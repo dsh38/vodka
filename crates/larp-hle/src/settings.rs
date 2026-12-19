@@ -1876,7 +1876,7 @@ mod tests {
             assert_eq!(fs::read_to_string(&path).unwrap(), text.replace("always", label));
             assert!(!QUEUED.load(Ordering::Acquire));
         }
-        press(TOGGLE);
+        assert!(!input(TOGGLE, true));
         // A file left at its default is auto.
         fs::write(&path, "[picture]\nperf_alerts = off\n").unwrap();
         load(path.clone());
@@ -1950,7 +1950,7 @@ mod tests {
             assert_eq!(panel_scale(), 124);
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
-        press(TOGGLE);
+        assert!(!input(TOGGLE, true));
         assert_eq!(first_person_fov(), Some(91.0));
         fs::remove_file(path).unwrap();
     }
@@ -2172,7 +2172,7 @@ mod tests {
         assert_eq!(state().as_ref().unwrap().opts[0].running, off);
         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = off"));
 
-        press(TOGGLE);
+        assert!(!input(TOGGLE, true));
         *state() = None;
         larp_gpu::rr::ask(None);
         std::fs::remove_file(path).unwrap();

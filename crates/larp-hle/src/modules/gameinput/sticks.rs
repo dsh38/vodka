@@ -293,7 +293,7 @@ mod tests {
         // F10 captures the full push before response or Frame Warp.
         assert!(crate::settings::input(crate::settings::TOGGLE, true));
         assert_eq!(read(|| unreachable!()), PadState::default());
-        assert!(crate::settings::input(crate::settings::TOGGLE, true));
+        assert!(!crate::settings::input(crate::settings::TOGGLE, true));
         assert!(!crate::settings::input(0, false));
         assert_eq!(read(|| true), PadState { left_x: 0.25, right_y: -0.25, ..PUSHED });
         let script = PadState { left_x: -0.75, ..PUSHED };

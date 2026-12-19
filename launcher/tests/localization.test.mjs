@@ -1003,6 +1003,10 @@ test('conflict buttons name the binding they remove and distinguish multiple key
 test('aircraft bindings match F10 defaults and have translated controls', async () => {
   const runtime = read('../../crates/larp-hle/src/modules/gameinput/mnk.rs').replaceAll('\r\n', '\n')
   const aircraft = keybindGroups.find(group => group.title === 'Vehicles and aircraft').actions
+  const html = keyboardFixture().renderKeybindsTab()
+  for (const key of ['aircraftBumperYaw', 'aircraftTenkeyless']) {
+    assert.equal(html.match(new RegExp(`data-row-key="${key}"`, 'g'))?.length, 1, key)
+  }
   for (const [key, pad, binding] of [
     ['AircraftPitchForward', 'LS Up', 'Shift'],
     ['AircraftPitchBack', 'LS Down', 'Ctrl'],

@@ -61,21 +61,20 @@ fn menu_with_options() -> State {
 }
 
 #[test]
-fn close_returns_gameplay_at_the_deadline_and_tracks_only_the_original_press() {
+fn close_returns_gameplay_immediately_and_tracks_only_the_original_press() {
     for (action, keys) in [(TOGGLE, &[0x79][..]), (BACK, &[0x1b][..]), (PAD_BACK, &[][..])] {
         let mut s = open_menu();
-        assert!(poll(&mut s, action, true, keys));
-        assert!(!s.menu.open);
-        assert!(poll(&mut s, action, true, keys));
-        s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
         let mut moving = keys.to_vec();
         moving.push(b'W');
         assert!(!poll(&mut s, action | UP, true, &moving));
-        assert_eq!(s.menu.swallow.as_ref().unwrap().sources, action);
+        assert!(!s.menu.open);
+        assert_eq!(s.menu.closing, action);
+        assert!(!poll(&mut s, action | UP, true, &moving));
+        assert_eq!(s.menu.closing, action);
         assert!(!poll(&mut s, UP, true, b"W"));
-        assert!(s.menu.swallow.is_none());
-        assert!(!poll(&mut s, 0, false, &[]));
-        assert!(!poll(&mut s, BACK, true, &[0x1b]));
+        assert_eq!(s.menu.closing, 0);
+        assert_eq!(poll(&mut s, action, true, keys), action == TOGGLE);
+        assert_eq!(s.menu.closing, 0);
     }
 }
 
@@ -96,7 +95,7 @@ fn closing_back_follows_only_continuous_visible_connections() {
     assert_eq!(sample(&[(7, false), (8, true)]).held, 0);
     assert_eq!(both.held, PAD_BACK | SCRIPT_BACK);
     assert_eq!(overlap.held, PAD_BACK | (PAD_BACK << 4));
-    let read = |s: &mut State, b: BackPads| poll_with_pad_ids(s, b.held, b.held != 0, &[], b.ids);
+    let read = |s: &mut State, b: BackPads| poll_with_pad_ids(s, b.held, &[], b.ids);
     for (first, next, last, taken) in [
         (hid, hid, hid, true),
         (hid, replaced, replaced, false),
@@ -112,13 +111,12 @@ fn closing_back_follows_only_continuous_visible_connections() {
         (both, hid, hid, false),
     ] {
         let mut s = open_menu();
-        assert!(read(&mut s, first));
+        assert!(!read(&mut s, first));
+        assert_eq!(s.menu.closing, first.held);
         assert!(!s.menu.open);
-        s.menu.swallow.as_mut().unwrap().deadline = Instant::now() + Duration::from_secs(3600);
-        assert!(read(&mut s, next));
-        s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+        assert!(!read(&mut s, next));
         assert!(!read(&mut s, last));
-        assert_eq!(s.menu.swallow.is_some(), taken, "{first:?} -> {next:?} -> {last:?}");
+        assert_eq!(s.menu.closing != 0, taken, "{first:?} -> {next:?} -> {last:?}");
     }
 }
 
@@ -128,15 +126,13 @@ fn poll_back(s: &mut State, sources: u32) -> bool {
 }
 
 #[test]
-fn back_handoff_without_a_neutral_poll_keeps_only_the_grace_period() {
+fn back_handoff_without_a_neutral_poll_releases_the_original_press() {
     for (first, second) in [(BACK, PAD_BACK), (PAD_BACK, BACK), (PAD_BACK, PAD_BACK << 1)] {
         let mut s = open_menu();
-        assert!(poll_back(&mut s, first));
-        assert!(!s.menu.open);
-        assert!(poll_back(&mut s, second));
-        s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+        assert!(!poll_back(&mut s, first));
+        assert_eq!(s.menu.closing, first);
         assert!(!poll_back(&mut s, second));
-        assert!(s.menu.swallow.is_none());
+        assert_eq!(s.menu.closing, 0);
     }
 }
 
@@ -144,58 +140,35 @@ fn back_handoff_without_a_neutral_poll_keeps_only_the_grace_period() {
 fn back_handoff_during_overlap_waits_only_for_continuous_closing_presses() {
     for (first, second) in [(BACK, PAD_BACK), (PAD_BACK, BACK), (PAD_BACK << 4, PAD_BACK << 1)] {
         let mut s = open_menu();
-        assert!(poll_back(&mut s, first));
-        s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+        assert!(!poll_back(&mut s, first));
         assert!(!poll_back(&mut s, first | second));
-        assert_eq!(s.menu.swallow.as_ref().unwrap().sources, first);
+        assert_eq!(s.menu.closing, first);
         assert!(!poll_back(&mut s, second));
-        assert!(s.menu.swallow.is_none());
+        assert_eq!(s.menu.closing, 0);
 
         // Both closed together. Once released, the first button cannot
         // take over again when the second is finally released.
         let mut s = open_menu();
-        assert!(poll_back(&mut s, first | second));
-        s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+        assert!(!poll_back(&mut s, first | second));
         assert!(!poll_back(&mut s, second));
         assert!(!poll_back(&mut s, first | second));
-        assert_eq!(s.menu.swallow.as_ref().unwrap().sources, second);
+        assert_eq!(s.menu.closing, second);
         assert!(!poll_back(&mut s, first));
-        assert!(s.menu.swallow.is_none());
-    }
-}
-
-#[test]
-fn a_neutral_poll_releases_immediately_but_drift_and_unrelated_holds_are_bounded() {
-    let mut s = open_menu();
-    assert!(poll(&mut s, TOGGLE, true, &[0x79]));
-    assert!(!poll(&mut s, 0, false, &[]));
-    assert!(!poll(&mut s, 0, true, b"W"));
-
-    // A trigger or mild drift contributes only to "anything". Larger
-    // left-stick drift also contributes a menu direction.
-    for (held, keys) in [(0, &[][..]), (UP, &[][..]), (0, &b"W"[..]), (BACK, &[0x1b][..])] {
-        let mut s = open_menu();
-        assert!(poll(&mut s, TOGGLE | held, true, &[0x79]));
-        assert!(poll(&mut s, held, true, keys));
-        s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
-        assert!(!poll(&mut s, held, true, keys));
-        assert!(s.menu.swallow.is_none());
-        assert!(!poll(&mut s, held, true, keys));
+        assert_eq!(s.menu.closing, 0);
     }
 }
 
 #[test]
 fn reopening_cancels_the_previous_hold_and_a_new_back_press_is_not_the_old_one() {
     let mut s = open_menu();
+    assert!(!poll(&mut s, TOGGLE, true, &[0x79]));
+    assert!(!poll(&mut s, 0, true, &[]));
     assert!(poll(&mut s, TOGGLE, true, &[0x79]));
-    assert!(poll(&mut s, 0, true, &[]));
-    assert!(poll(&mut s, TOGGLE, true, &[0x79]));
-    assert!(s.menu.open && s.menu.swallow.is_none());
+    assert!(s.menu.open && s.menu.closing == 0);
     assert!(poll(&mut s, 0, false, &[]));
 
-    assert!(poll(&mut s, PAD_BACK, true, &[]));
-    assert!(poll(&mut s, 0, true, &[]));
-    s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+    assert!(!poll(&mut s, PAD_BACK, true, &[]));
+    assert!(!poll(&mut s, 0, true, &[]));
     assert!(!poll(&mut s, PAD_BACK, true, &[]));
 }
 
@@ -322,16 +295,15 @@ fn rebind_ignores_preexisting_keys_and_f10_can_always_close() {
     assert!(s.menu.open && s.menu.rebind.is_none());
     assert!(poll(&mut s, BACK, true, &[0x1b]));
     assert!(s.menu.open);
-    assert!(poll(&mut s, BACK | TOGGLE, true, &[0x1b, 0x79]));
+    assert!(!poll(&mut s, BACK | TOGGLE, true, &[0x1b, 0x79]));
     assert!(!s.menu.open);
     for wait_release in [false, true] {
         let mut s = open_menu();
         s.menu.rebind = Some(Rebind { wait_release, ..Default::default() });
-        assert!(poll(&mut s, CONFIRM | TOGGLE, true, &[0x0d, 0x79]));
+        assert!(!poll(&mut s, CONFIRM | TOGGLE, true, &[0x0d, 0x79]));
         assert!(!s.menu.open && s.menu.rebind.is_none());
-        s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
         assert!(!poll(&mut s, TOGGLE, true, &[0x79]));
-        assert_eq!(s.menu.swallow.as_ref().unwrap().sources, TOGGLE);
+        assert_eq!(s.menu.closing, TOGGLE);
         assert!(!poll(&mut s, CONFIRM, true, &[0x0d]));
     }
 }
@@ -508,8 +480,8 @@ fn neural_rendering_round_trips_launcher_and_f10_choices() {
 
 fn press(s: &mut State, key: u32) {
     let now = s.menu.sampled.unwrap_or_else(Instant::now);
-    assert!(input::poll_at(s, key, true, &[], now));
-    assert!(input::poll_at(s, 0, false, &[], now));
+    assert!(input::poll_at(s, key, &[], now));
+    assert!(input::poll_at(s, 0, &[], now));
 }
 
 #[test]
@@ -540,7 +512,8 @@ fn pad_settings_and_f7_still_work_without_mouse_and_keyboard() {
     for action in [Action::Step(-1), Action::Reset] {
         assert!(!act(&mut s, action, Instant::now()));
     }
-    assert!(poll(&mut s, BACK, true, &[]));
+    assert!(!poll(&mut s, BACK, true, &[]));
+    assert_eq!(s.menu.closing, BACK);
     assert!(!poll(&mut s, 0, false, &[]));
     for on in [true, false] {
         assert!(!poll(&mut s, FIRST_PERSON, true, &[]));
@@ -609,15 +582,15 @@ fn repeat_pause_selection_tab_close_and_reset_commit_the_last_step() {
     select(&mut s, Tab::Advanced, Item::Option(key));
     assert!(s.menu.shown.as_ref().unwrap().status.as_ref().unwrap().problem);
     let start = Instant::now();
-    let held = |s: &mut State, ms| input::poll_at(s, RIGHT, true, &[], start + Duration::from_millis(ms));
+    let held = |s: &mut State, ms| input::poll_at(s, RIGHT, &[], start + Duration::from_millis(ms));
     assert!(held(&mut s, 0));
     assert!(held(&mut s, 349));
     assert_eq!(s.menu.pending.as_ref().unwrap().index, 1);
     assert!(held(&mut s, 350));
     assert_eq!(s.menu.pending.as_ref().unwrap().index, 2);
-    assert!(input::poll_at(&mut s, 0, false, &[], start + Duration::from_millis(749)));
+    assert!(input::poll_at(&mut s, 0, &[], start + Duration::from_millis(749)));
     assert!(!s.path.exists());
-    assert!(input::poll_at(&mut s, 0, false, &[], start + Duration::from_millis(750)));
+    assert!(input::poll_at(&mut s, 0, &[], start + Duration::from_millis(750)));
     assert_eq!(option(&s, key).unwrap().wanted, Some(2));
     assert_eq!(option(&s, key).unwrap().running, None);
     press(&mut s, LEFT);
@@ -632,7 +605,7 @@ fn repeat_pause_selection_tab_close_and_reset_commit_the_last_step() {
     assert_eq!(option(&s, key).unwrap().wanted, Some(1));
     press(&mut s, PREV_PAGE);
     press(&mut s, RIGHT);
-    assert!(input::poll_at(&mut s, TOGGLE, true, &[], start + Duration::from_millis(751)));
+    assert!(!input::poll_at(&mut s, TOGGLE, &[], start + Duration::from_millis(751)));
     assert!(!s.menu.open && s.menu.pending.is_none());
     assert_eq!(option(&s, key).unwrap().wanted, Some(2));
     assert!(std::fs::read_to_string(&s.path).unwrap().contains("reflection_quality = high"));

@@ -31,22 +31,21 @@ pub fn input(held: u32, anything: bool) -> bool {
     input_with_keys(held, anything, &[])
 }
 
-/// The menu's share of a poll of the input: `held` actions, `anything` pressed,
-/// and `raw_vks` (currently held keyboard virtual keys for live key rebinding).
+/// The menu's share of a poll, including held virtual keys for live rebinding.
 /// Returns true if the title is to get no input from this poll.
-pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
-    input_with_pad_ids(held, anything, raw_vks, [0; BACK_PADS]).0
+pub fn input_with_keys(held: u32, _anything: bool, raw_vks: &[u8]) -> bool {
+    input_with_pad_ids(held, raw_vks, [0; BACK_PADS]).0
 }
 
 /// Return full capture and the individual closing presses still hidden
 /// from gameplay together, using the same poll and connection identities.
-pub(crate) fn input_with_pad_ids(held: u32, anything: bool, raw_vks: &[u8], ids: [u64; BACK_PADS]) -> (bool, u32) {
+pub(crate) fn input_with_pad_ids(held: u32, raw_vks: &[u8], ids: [u64; BACK_PADS]) -> (bool, u32) {
     let mut guard = state();
     let Some(s) = guard.as_mut() else {
         return (false, 0);
     };
-    let taken = poll_with_pad_ids(s, held, anything, raw_vks, ids);
-    (taken, s.menu.swallow.as_ref().map_or(0, |hold| hold.sources))
+    let taken = poll_with_pad_ids(s, held, raw_vks, ids);
+    (taken, s.menu.closing)
 }
 
 /// Another window is in front, though pads still report. F10 stays up but
@@ -74,26 +73,24 @@ pub(super) fn suspend_at(s: &mut State, now: Instant) {
 }
 
 pub(super) fn poll_with_pad_ids(
-    s: &mut State, held: u32, anything: bool, raw_vks: &[u8], ids: [u64; BACK_PADS],
+    s: &mut State, held: u32, raw_vks: &[u8], ids: [u64; BACK_PADS],
 ) -> bool {
-    // Retire a replaced connection permanently, even if it returns during grace.
-    // Leave the navigation mask alone so uninterrupted B is still one Back edge.
-    if let Some(hold) = &mut s.menu.swallow {
-        for (slot, (&old, &new)) in s.menu.back_ids.iter().zip(&ids).enumerate() {
-            if old != new {
-                hold.sources &= !(PAD_BACK << slot);
-            }
+    // A replacement pad must not inherit the closing press.
+    for (slot, (&old, &new)) in s.menu.back_ids.iter().zip(&ids).enumerate() {
+        if old != new {
+            s.menu.closing &= !(PAD_BACK << slot);
         }
     }
     s.menu.back_ids = ids;
-    poll(s, held, anything, raw_vks)
+    poll_at(s, held, raw_vks, Instant::now())
 }
 
-pub(super) fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
-    poll_at(s, held, anything, raw_vks, Instant::now())
+#[cfg(test)]
+pub(super) fn poll(s: &mut State, held: u32, _anything: bool, raw_vks: &[u8]) -> bool {
+    poll_at(s, held, raw_vks, Instant::now())
 }
 
-pub(super) fn poll_at(s: &mut State, held: u32, anything: bool, raw_vks: &[u8], now: Instant) -> bool {
+pub(super) fn poll_at(s: &mut State, held: u32, raw_vks: &[u8], now: Instant) -> bool {
     // Switching between Escape and B without releasing both is still one
     // Back action, but a different button must not prolong the closing press.
     let escape_pressed = held & BACK != 0 && s.menu.held & BACK == 0;
@@ -103,17 +100,17 @@ pub(super) fn poll_at(s: &mut State, held: u32, anything: bool, raw_vks: &[u8], 
     }
     s.menu.held = held;
 
-    // F10 always wins, even during the release wait or a simultaneous click.
+    // F10 always wins, including during a simultaneous click.
     if pressed & TOGGLE != 0 {
         if s.menu.open {
             act(s, Action::Close(TOGGLE), now);
         } else {
             s.menu.open = true;
-            s.menu.swallow = None;
+            s.menu.closing = 0;
             pointer::set_open(true);
             view::refresh(s, now, true);
         }
-        return true;
+        return s.menu.open;
     }
 
     if s.menu.rebind.is_some() {
@@ -129,17 +126,7 @@ pub(super) fn poll_at(s: &mut State, held: u32, anything: bool, raw_vks: &[u8], 
         change::first_person(s);
     }
     if !s.menu.open {
-        if let Some(hold) = &mut s.menu.swallow {
-            hold.sources &= held;
-            if anything && now < hold.deadline {
-                return true;
-            }
-            // The grace period is bounded even if Escape, F10 or a single
-            // pad's B never comes up. GameInput filters just those sources.
-            if hold.sources == 0 {
-                s.menu.swallow = None;
-            }
-        }
+        s.menu.closing &= held;
         return false;
     }
     let mut dirty = first_person;
@@ -164,7 +151,7 @@ pub(super) fn poll_at(s: &mut State, held: u32, anything: bool, raw_vks: &[u8], 
         }
         view::refresh(s, now, dirty);
     }
-    true
+    s.menu.open
 }
 
 fn repeat(menu: &mut Menu, held: u32, pressed: u32, now: Instant) -> u32 {
@@ -239,7 +226,7 @@ fn capture(s: &mut State, escape: bool, confirming: bool, raw_vks: &[u8]) -> boo
     true
 }
 
-pub(super) fn close(s: &mut State, sources: u32, now: Instant) {
+pub(super) fn close(s: &mut State, sources: u32) {
     mnk::set_capturing_rebind(false);
     pointer::set_open(false);
     let menu = &mut s.menu;
@@ -253,9 +240,6 @@ pub(super) fn close(s: &mut State, sources: u32, now: Instant) {
     menu.repeat = None;
     // Keep a failed save visible on reopening, including a flush on F10.
     menu.status = menu.status.take().filter(|s| s.problem);
-    menu.swallow = Some(CloseHold {
-        sources: menu.held & sources,
-        deadline: now + SWALLOW_MAX,
-    });
+    menu.closing = menu.held & sources;
     overlay::hide();
 }

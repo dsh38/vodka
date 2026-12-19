@@ -171,7 +171,7 @@ Use the top row of number keys. Release the number to keep that pressure, then r
 
 With **Keyboard vehicle controls** on, pilots use **W/S** for throttle, **Shift/Ctrl** for pitch, **Q/E** for yaw and **G** for landing gear. Throttle follows the forward and back bindings. Choose two non-conflicting pitch keys under **F10 → Key bindings → Aircraft** or **Vehicles and aircraft** in the launcher to keep those keys on throttle. If either direction has no usable key, forward and back control pitch instead.
 
-For a GTA V PC-style keyboard layout, enable **Aircraft bumper yaw** under **F10 → Controls → Aircraft**. Edit the active `bindings.ini`, use **F10 → Key bindings → Aircraft**, or open **Keybinds → Vehicles and aircraft** in the launcher:
+For an optional GTA V PC-style keyboard layout, edit the active `bindings.ini`, use **F10 → Controls**, or open **Keybinds → Vehicles & Aircraft** in the launcher:
 
 ```ini
 AircraftYawLeft = A

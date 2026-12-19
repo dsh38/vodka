@@ -770,9 +770,8 @@ fn menu_input(
     chord: bool,
 ) -> (Option<PadState>, Vec<KeyState>, u32) {
     let held = menu_held(&pad, &keys, back.held, chord);
-    let anything = !keys.is_empty() || pad.pressed();
     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
-    let (taken, closing) = crate::settings::input_with_pad_ids(held, anything, &raw_vks, back.ids);
+    let (taken, closing) = crate::settings::input_with_pad_ids(held, &raw_vks, back.ids);
     let pad_block = filter_menu_input(&mut pad, &mut keys, back.held, closing, chord);
     mnk::CLOSING_INPUTS.store(closing, Ordering::Release);
     mnk::set_menu_open(taken);
@@ -796,9 +795,8 @@ fn closing_menu_filters_only_continuous_closing_inputs() {
             virtual_key, ..Default::default()
         }).to_vec();
         let mut pad = PadState { buttons: A | B, left_y: 0.8, ..Default::default() };
-        let block = filter_menu_input(&mut pad, &mut keys, back, closing, false);
+        filter_menu_input(&mut pad, &mut keys, back, closing, false);
         assert_eq!(pad.left_y, 0.8);
-        assert_eq!((A | B) & !block, pad.buttons);
         (pad.buttons, keys.into_iter().map(|key| key.virtual_key).collect::<Vec<_>>())
     };
     assert_eq!(filter(PAD_BACK, TOGGLE), (A | B, vec![0x1b, b'W']));

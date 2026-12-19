@@ -393,14 +393,15 @@ function renderKeybindsTab(bindingsOnly = true): string {
           </details>`
       }
 
+      const hasAircraft = group.actions.some(action => action.key === 'AircraftYawLeft')
       return `
         <div class="adv-section">
           <h3 class="adv-section-title">${tx(group.title)}</h3>
           <div class="flat-rows">
-            ${group.title === 'Vehicles & Aircraft' ? renderBindingSwitch('aircraftBumperYaw',
+            ${hasAircraft ? renderBindingSwitch('aircraftBumperYaw',
               'Aircraft Bumper Yaw',
-              'Xbox-compatible pads while piloting. LB/RB control yaw. Hold X to open the weapon wheel. A fires and confirms. B cancels. Requires Native PC Actions.') : ''}
-            ${group.title === 'Vehicles & Aircraft' ? renderBindingSwitch('aircraftTenkeyless',
+              'GTA V-style flight controls for keyboard, Xbox and DualSense. Controller remapping requires Extra PC keys.') : ''}
+            ${hasAircraft ? renderBindingSwitch('aircraftTenkeyless',
               'Aircraft Tenkeyless',
               'While piloting, use keyboard look keys for pitch and roll (I/K and J/L by default).') : ''}
             ${rowsHtml}
